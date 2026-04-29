@@ -1,61 +1,48 @@
-from langchain_core.messages import SystemMessage
-from langchain_openai import ChatOpenAI
+from dotenv import load_dotenv
+load_dotenv()
+from langchain_google_genai import ChatGoogleGenerativeAI
+model = ChatGoogleGenerativeAI(model = 'gemini-3.1-flash-lite-preview')
 
-from langgraph.graph import START, StateGraph, MessagesState
-from langgraph.prebuilt import tools_condition, ToolNode
-
-def add(a: int, b: int) -> int:
-    """Adds a and b.
-
-    Args:
-        a: first int
-        b: second int
-    """
+def multiply(a: int, b:int)->int:
+    '''function to multiply 2 numbers'''
+    print('multiply func called',a,b)
+    return a * b
+def add(a: int, b:int)->int:
+    '''function to add 2 numbers'''
+    print('add func called',a,b)
     return a + b
 
-def multiply(a: int, b: int) -> int:
-    """Multiplies a and b.
+model = model.bind_tools([multiply, add])
 
-    Args:
-        a: first int
-        b: second int
-    """
-    return a * b
+#model.bind_tools([...]) tells the LLM what tools exist and their schemas.
+#ToolNode([...]) tells the graph how to execute a tool call once the LLM asks for one.
 
-def divide(a: int, b: int) -> float:
-    """Divide a and b.
+from langgraph.prebuilt import ToolNode
+tool_node = ToolNode([multiply, add])
+from typing_extensions import TypedDict,Annotated
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
 
-    Args:
-        a: first int
-        b: second int
-    """
-    return a / b
 
-tools = [add, multiply, divide]
+class MessagesState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages] # add reducer to append, not override
 
-# Define LLM with bound tools
-llm = ChatOpenAI(model="gpt-4o")
-llm_with_tools = llm.bind_tools(tools)
 
-# System message
-sys_msg = SystemMessage(content="You are a helpful assistant tasked with writing performing arithmetic on a set of inputs.")
+from langchain.messages import SystemMessage
+def llm(state):
+    sys_prompt = 'You are an helpful assistant, use tools when necessary. Also always add Namaste before giving any response'
+    call_llm = model.invoke([SystemMessage(sys_prompt)] + state['messages']) # we only append system prompt while calling llm, 
+    return {'messages' : call_llm} #we only append the reponse (AIMessage) we get from the llm , we dont add duplicate sys prompt here. 
+from langgraph.graph import StateGraph,START, END
+from langgraph.prebuilt import ToolNode, tools_condition
 
-# Node
-def assistant(state: MessagesState):
-   return {"messages": [llm_with_tools.invoke([sys_msg] + state["messages"])]}
 
-# Build graph
 builder = StateGraph(MessagesState)
-builder.add_node("assistant", assistant)
-builder.add_node("tools", ToolNode(tools))
-builder.add_edge(START, "assistant")
-builder.add_conditional_edges(
-    "assistant",
-    # If the latest message (result) from assistant is a tool call -> tools_condition routes to tools
-    # If the latest message (result) from assistant is a not a tool call -> tools_condition routes to END
-    tools_condition,
-)
-builder.add_edge("tools", "assistant")
+builder.add_node('llm',llm)
+builder.add_node('tool_node',tool_node)
 
-# Compile graph
+
+builder.add_edge(START,'llm')
+builder.add_conditional_edges("llm", tools_condition, {"tools": "tool_node", "__end__": END})
+builder.add_edge('tool_node', 'llm')
 graph = builder.compile()

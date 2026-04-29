@@ -1,38 +1,46 @@
-from langchain_openai import ChatOpenAI
-from langgraph.graph import MessagesState
-from langgraph.graph import StateGraph, START, END
+from dotenv import load_dotenv
+load_dotenv()
+from langchain_google_genai import ChatGoogleGenerativeAI
+model = ChatGoogleGenerativeAI(model = 'gemini-3.1-flash-lite-preview')
+
+def multiply(a: int, b:int)->int:
+    '''function to multiply 2 numbers'''
+    print('multiply func called',a,b)
+    return a * b
+def add(a: int, b:int)->int:
+    '''function to add 2 numbers'''
+    print('add func called',a,b)
+    return a + b
+
+model = model.bind_tools([multiply, add])
+
+#model.bind_tools([...]) tells the LLM what tools exist and their schemas.
+#ToolNode([...]) tells the graph how to execute a tool call once the LLM asks for one.
+
+from langgraph.prebuilt import ToolNode
+tool_node = ToolNode([multiply, add])
+from typing_extensions import TypedDict,Annotated
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
+
+
+class MessagesState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages] # add reducer to append, not override
+
+
+def llm(state):
+    return {'messages' : model.invoke(state['messages'])}
+
+from langgraph.graph import StateGraph,START, END
 from langgraph.prebuilt import ToolNode, tools_condition
 
-# Tool
-def multiply(a: int, b: int) -> int:
-    """Multiplies a and b.
 
-    Args:
-        a: first int
-        b: second int
-    """
-    return a * b
-
-# LLM with bound tool
-llm = ChatOpenAI(model="gpt-4o")
-llm_with_tools = llm.bind_tools([multiply])
-
-# Node
-def tool_calling_llm(state: MessagesState):
-    return {"messages": [llm_with_tools.invoke(state["messages"])]}
-
-# Build graph
 builder = StateGraph(MessagesState)
-builder.add_node("tool_calling_llm", tool_calling_llm)
-builder.add_node("tools", ToolNode([multiply]))
-builder.add_edge(START, "tool_calling_llm")
-builder.add_conditional_edges(
-    "tool_calling_llm",
-    # If the latest message (result) from assistant is a tool call -> tools_condition routes to tools
-    # If the latest message (result) from assistant is a not a tool call -> tools_condition routes to END
-    tools_condition,
-)
-builder.add_edge("tools", END)
+builder.add_node('llm',llm)
+builder.add_node('tool_node',tool_node)
 
-# Compile graph
+
+builder.add_edge(START,'llm')
+builder.add_conditional_edges("llm", tools_condition, {"tools": "tool_node", "__end__": END})
+builder.add_edge('tool_node', 'llm')
 graph = builder.compile()

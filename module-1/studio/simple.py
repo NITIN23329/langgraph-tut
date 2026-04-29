@@ -1,49 +1,38 @@
-import random 
-from typing import Literal
-from typing_extensions import TypedDict
-from langgraph.graph import StateGraph, START, END
-
-# State
-class State(TypedDict):
+from typing import TypedDict
+class MyState(TypedDict):
     graph_state: str
 
-# Conditional edge
-def decide_mood(state) -> Literal["node_2", "node_3"]:
+def node1(state):
+    print('node1')
+    return {'graph_state' : state['graph_state'] + 'I am'}
     
-    # Often, we will use state to decide on the next node to visit
-    user_input = state['graph_state'] 
-    
-    # Here, let's just do a 50 / 50 split between nodes 2, 3
-    if random.random() < 0.5:
+def node2(state):
+    print('node2')
+    return {'graph_state' : state['graph_state'] + ' Cool'}
 
-        # 50% of the time, we return Node 2
-        return "node_2"
-    
-    # 50% of the time, we return Node 3
-    return "node_3"
+def node3(state):
+    print('node3')
+    return {'graph_state' : state['graph_state'] + ' Smart'}
 
-# Nodes
-def node_1(state):
-    print("---Node 1---")
-    return {"graph_state":state['graph_state'] +" I am"}
+import random
+from typing import Literal
 
-def node_2(state):
-    print("---Node 2---")
-    return {"graph_state":state['graph_state'] +" happy!"}
+def decide_mood(state)-> Literal["node2", "node3"]:
+    if random.random() <=0.5:
+        return 'node2'
+    return 'node3'
 
-def node_3(state):
-    print("---Node 3---")
-    return {"graph_state":state['graph_state'] +" sad!"}
+from langgraph.graph import StateGraph,START,END
+builder = StateGraph(MyState)
 
-# Build graph
-builder = StateGraph(State)
-builder.add_node("node_1", node_1)
-builder.add_node("node_2", node_2)
-builder.add_node("node_3", node_3)
-builder.add_edge(START, "node_1")
-builder.add_conditional_edges("node_1", decide_mood)
-builder.add_edge("node_2", END)
-builder.add_edge("node_3", END)
+builder.add_node('node1', node1)
+builder.add_node('node2', node2)
+builder.add_node('node3', node3)
 
-# Compile graph
+builder.add_edge(START, 'node1')
+builder.add_conditional_edges( 'node1', decide_mood)
+builder.add_edge('node2', END)
+builder.add_edge('node3', END)
+
+
 graph = builder.compile()
